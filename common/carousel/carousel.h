@@ -232,7 +232,20 @@ public:
 			sim_time_ratio = _sim_time_ratio;
 	}
 
-	/**   
+	/**
+	 * sets the time of day (only the sun moves)
+	 * hour 0 = sun at the zenith, hour 12 = at the nadir
+	 */
+	void set_daytime(int h, int m = 0, int s = 0) {
+		auto now = std::chrono::steady_clock::now();
+		long long cs = static_cast<long long>(std::chrono::duration<double>(now - clock_start).count() * 1000.0);
+		const long long day_ms = 3600000LL * 24;
+		long long target = (s + m * 60 + h * 3600) * 1000LL;
+		// update() uses (sim_time + cs * ratio) % day_ms, so solve for target
+		sim_time = static_cast<int>(((target - cs * sim_time_ratio) % day_ms + day_ms) % day_ms);
+	}
+
+	/**
 	* add a car to the carousel
 	* @param id_path add it to a specific path
 	* @param delta shift the starting point along the path
@@ -276,7 +289,8 @@ public:
 		}
 		int day_ms = 3600000 * 24;
 		 
-		int daytime = (  this->sim_time + cs * sim_time_ratio) % (day_ms);
+		// long long: an int overflows after about 40 minutes
+		int daytime = static_cast<int>((this->sim_time + static_cast<long long>(cs) * sim_time_ratio) % day_ms);
 		glm::mat4 R = glm::rotate(glm::mat4(1.f), glm::radians(360.f * daytime / float(day_ms)), glm::vec3(1, 0, 0));
 		_sunlight_direction = R * glm::vec4(0.f, -1.f, 0.f,0.f);
 

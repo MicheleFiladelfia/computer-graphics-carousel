@@ -14,6 +14,9 @@ struct CameraState {
   int num_cameramen = 0;
   glm::mat4 proj{1.0f};
   glm::mat4 view{1.0f};
+  bool pick_requested = false; // Ctrl+click waiting to be handled
+  double pick_x = 0.0, pick_y = 0.0; // framebuffer pixels of the click
+  bool night_locked = false;   // N: keep the time of day at midnight
 };
 
 // View matrix of a cameraman, placed 2 units above its position
@@ -59,7 +62,7 @@ inline void cursor_position_callback(GLFWwindow *window, double xpos, double ypo
 }
 
 inline void mouse_button_callback(GLFWwindow *window, int button, int action,
-                                  int /*mods*/) {
+                                  int mods) {
   auto &cam = get_camera_state();
   if (cam.active_view != 0)
     return;
@@ -67,6 +70,13 @@ inline void mouse_button_callback(GLFWwindow *window, int button, int action,
     double xpos = 0.0, ypos = 0.0, fx = 0.0, fy = 0.0;
     glfwGetCursorPos(window, &xpos, &ypos);
     get_cursor_framebuffer_pos(window, xpos, ypos, fx, fy);
+    if (mods & GLFW_MOD_CONTROL) {
+      // Handled later in handle_pick_request, once the frame is drawn
+      cam.pick_requested = true;
+      cam.pick_x = fx;
+      cam.pick_y = fy;
+      return;
+    }
     cam.tb.mouse_press(cam.proj, cam.view, fx, fy);
   } else if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE) {
     cam.tb.mouse_release();
@@ -82,6 +92,17 @@ inline void scroll_callback(GLFWwindow * /*window*/, double xoffset, double yoff
 
 inline void key_callback(GLFWwindow *window, int key, int /*scancode*/,
                          int action, int /*mods*/) {
+  if (action == GLFW_PRESS && key == GLFW_KEY_N) {
+    auto &cam = get_camera_state();
+    cam.night_locked = !cam.night_locked;
+    std::printf(cam.night_locked ? "Night: on\n" : "Night: off\n");
+  }
+  if (action == GLFW_PRESS && key == GLFW_KEY_R) {
+    // Back to the initial view (also resets the trackball center)
+    auto &cam = get_camera_state();
+    cam.tb = trackball();
+    cam.tb.set_center_radius(glm::vec3(0.f), 1.f);
+  }
   if (action == GLFW_PRESS && key == GLFW_KEY_C) {
     auto &cam = get_camera_state();
     int total_views = 1 + cam.num_cameramen;
@@ -150,4 +171,35 @@ inline GLFWwindow *init_window_and_camera(int width, int height, const char *tit
                          glm::vec3(0.f, 1.f, 0.f));
 
   return window;
+}
+
+// Ctrl+click: the point under the mouse becomes the trackball center,
+// so rotation and zoom happen around it. Call it after drawing, so the
+// depth buffer holds the current frame.
+inline void handle_pick_request(GLFWwindow *window) {
+  auto &cam = get_camera_state();
+  if (!cam.pick_requested)
+    return;
+  cam.pick_requested = false;
+  if (cam.active_view != 0)
+    return;
+
+  int fb_w = 0, fb_h = 0;
+  glfwGetFramebufferSize(window, &fb_w, &fb_h);
+  float depth = 1.f;
+  glReadPixels(static_cast<int>(cam.pick_x), fb_h - 1 - static_cast<int>(cam.pick_y), 1, 1,
+               GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+  if (depth >= 1.f)
+    return; // clicked on the sky, nothing to center on
+
+  // From the clicked pixel and its depth back to a world position
+  glm::vec4 ndc(-1.f + 2.f * static_cast<float>(cam.pick_x) / fb_w,
+                -1.f + 2.f * (fb_h - static_cast<float>(cam.pick_y)) / fb_h,
+                -1.f + 2.f * depth, 1.f);
+  glm::vec4 hit = glm::inverse(cam.proj * cam.view) * ndc;
+  hit /= hit.w;
+
+  // Radius grows with the distance from the eye, so the camera stays outside the sphere
+  glm::vec3 eye = glm::vec3(glm::inverse(cam.view)[3]);
+  cam.tb.set_center_radius(glm::vec3(hit), 0.55f * glm::length(glm::vec3(hit) - eye));
 }

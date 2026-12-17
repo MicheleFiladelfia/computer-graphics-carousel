@@ -151,8 +151,15 @@ int main(int /*argc*/, char ** /*argv*/) {
     draw_lamps(sh, view, stack, r, lamp_model);
   };
 
+  bool was_night_locked = false;
   while (!glfwWindowShouldClose(window)) {
     auto &cam = get_camera_state();
+    // N: lock the time at midnight, N again: back to the normal cycle
+    if (cam.night_locked)
+      r.set_daytime(12);
+    else if (was_night_locked)
+      r.set_daytime(0);
+    was_night_locked = cam.night_locked;
     r.update();
 
     glm::mat4 sun_light_matrix = compute_sun_light_matrix(r.sunlight_direction());
@@ -240,6 +247,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     }
 
     draw_scene(basic_shader, active_view, active_cm);
+    handle_pick_request(window); // Ctrl+click: set the trackball center
 
     stack.pop();
     glfwSwapBuffers(window);

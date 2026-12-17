@@ -79,7 +79,7 @@ vec3 computeSunLight(vec3 N, vec3 V, vec3 baseColor) {
     float visibility = 1.0;
     if (uSunIntensity > 0.0 && diff > 0.0 && vSunShadowCoord.z <= 1.0) {
         float bias = max(0.005 * (1.0 - diff), 0.0005);
-        visibility = texture(uSunShadowMap, vec3(vSunShadowCoord.xy, vSunShadowCoord.z - bias));
+        visibility = min(texture(uSunShadowMap, vec3(vSunShadowCoord.xy, vSunShadowCoord.z - bias)) + 0.3, 1.0);
     }
     vec3 diffuse = baseColor * (AMBIENT_STRENGTH + visibility * diff * uSunIntensity * (1.0 - AMBIENT_STRENGTH));
     vec3 specular = vec3(1.0) * visibility * spec * uSpecularStrength * uSunIntensity;

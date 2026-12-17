@@ -2,6 +2,8 @@
 
 const int MAX_LAMPS = 32;
 const int MAX_HEADLIGHTS = 32;
+const int MAX_LOCAL_SHADOWS = MAX_LAMPS + MAX_HEADLIGHTS / 2;
+const int MAPS_PER_ROW = 8;
 const float AMBIENT_STRENGTH = 0.15;
 const float SHININESS = 64.0;
 const vec3 LAMP_COLOR = vec3(1.0, 0.85, 0.55);
@@ -35,6 +37,11 @@ uniform int uNumHeadlights;
 uniform vec3 uHeadlightPosView[MAX_HEADLIGHTS];
 uniform vec3 uHeadlightDirView[MAX_HEADLIGHTS];
 uniform float uHeadlightRadiusView;
+
+// Lamp and headlight shadows: map i belongs to light i (lamps first, then cars).
+// The matrices go from view space to the light's clip space
+uniform sampler2DShadow uLocalShadowMap;
+uniform mat4 uLocalShadowMat[MAX_LOCAL_SHADOWS];
 
 vec3 resolveBaseColor() {
     if (uUseTexture == 1) {
@@ -79,6 +86,17 @@ vec3 computeSunLight(vec3 N, vec3 V, vec3 baseColor) {
     return diffuse + specular;
 }
 
+// 1 = lit, 0 = in shadow (smoothed in between)
+float localVisibility(int i, float diff) {
+    vec4 p = uLocalShadowMat[i] * vec4(vViewPos, 1.0);
+    vec3 c = p.xyz / p.w * 0.5 + 0.5;
+    if (p.w <= 0.0 || c != clamp(c, 0.0, 1.0))
+        return 1.0; // outside the light's view, so not shadowed
+    vec2 uv = (vec2(i % MAPS_PER_ROW, i / MAPS_PER_ROW) + c.xy) / float(MAPS_PER_ROW);
+    float bias = clamp(0.005 * tan(acos(diff)), 0.00001, 0.01);
+    return texture(uLocalShadowMap, vec3(uv, c.z - bias));
+}
+
 vec3 computeLampLights(vec3 N, vec3 baseColor, bool lightsOn) {
     if (!lightsOn || uLampRadiusView <= 0.0)
         return vec3(0.0);
@@ -92,7 +110,7 @@ vec3 computeLampLights(vec3 N, vec3 baseColor, bool lightsOn) {
         if (d < 1.0 && dist > 0.0001) {
             float atten = 1.0 - d * d;
             float diff = max(dot(N, toLight / dist), 0.0);
-            total += baseColor * LAMP_COLOR * diff * atten * 0.56;
+            total += baseColor * LAMP_COLOR * diff * atten * 0.56 * localVisibility(i, diff);
         }
     }
     return total;
@@ -114,7 +132,8 @@ vec3 computeHeadlights(vec3 N, vec3 baseColor, bool lightsOn) {
             float spot = pow(max(theta, 0.0), 16.0);
             float atten = (1.0 - d * d) * spot;
             float diff = max(dot(N, L), 0.0);
-            total += baseColor * HEADLIGHT_COLOR * diff * atten * 1.4;
+            total += baseColor * HEADLIGHT_COLOR * diff * atten * 1.4
+                   * localVisibility(uNumLamps + i / 2, diff);
         }
     }
     return total;

@@ -78,15 +78,19 @@ int main(int /*argc*/, char ** /*argv*/) {
   SunRay sun_ray;
   sun_ray.create();
 
-  // Load shaders and sun shadow map
+  // Shaders and shadow maps
   shader basic_shader;
   shader shadow_shader;
   basic_shader.create_program("shaders/basic.vert", "shaders/basic.frag");
   shadow_shader.create_program("shaders/shadow.vert", "shaders/shadow.frag");
-  SunShadowMap sun_shadow_map;
+  ShadowMap sun_shadow_map;
   sun_shadow_map.create();
+  ShadowMap local_shadow_map;
+  local_shadow_map.resolution = 4096;
+  local_shadow_map.create();
   glUseProgram(basic_shader.program);
   glUniform1i(basic_shader["uSunShadowMap"], 2);
+  glUniform1i(basic_shader["uLocalShadowMap"], 3);
 
   // 3D models
   std::vector<std::string> car_files = {
@@ -186,6 +190,8 @@ int main(int /*argc*/, char ** /*argv*/) {
     glUniformMatrix4fv(basic_shader["uSunLightSpaceMatrix"], 1, GL_FALSE, &sun_matrix_main[0][0]);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, sun_shadow_map.depth_texture);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, local_shadow_map.depth_texture);
 
     // Sun direction and intensity, in view space
     glm::vec3 sun_dir_view = glm::mat3(active_view * tb_mat) * (-r.sunlight_direction());
@@ -212,9 +218,27 @@ int main(int /*argc*/, char ** /*argv*/) {
     // Normalize scale and center
     stack.mult(world_norm);
 
-    // Upload lamp lights and car headlights, then draw scene
-    upload_lamp_lights(basic_shader, r, lamp_model, active_view, stack.m());
-    upload_headlights(basic_shader, r, active_view, stack.m());
+    // Send lamp and headlight lights to the shader
+    std::vector<glm::mat4> local_mats;
+    upload_lamp_lights(basic_shader, r, lamp_model, active_view, stack.m(), local_mats);
+    upload_headlights(basic_shader, r, active_view, stack.m(), local_mats);
+
+    // 3. Lamp and headlight shadow pass (night only, one small map per light)
+    int n = static_cast<int>(local_mats.size());
+    if (sun_intensity < 0.35f) {
+      glUniformMatrix4fv(basic_shader["uLocalShadowMat"], n, GL_FALSE, &local_mats[0][0][0]);
+      local_shadow_map.begin_depth_pass();
+      glUseProgram(shadow_shader.program);
+      for (int i = 0; i < n; ++i) {
+        glm::mat4 light_matrix = local_mats[i] * active_view;
+        glUniformMatrix4fv(shadow_shader["uLightSpaceMatrix"], 1, GL_FALSE, &light_matrix[0][0]);
+        local_shadow_map.select_map(i);
+        draw_scene(shadow_shader, active_view, active_cm);
+      }
+      local_shadow_map.end_depth_pass(window);
+      glUseProgram(basic_shader.program);
+    }
+
     draw_scene(basic_shader, active_view, active_cm);
 
     stack.pop();

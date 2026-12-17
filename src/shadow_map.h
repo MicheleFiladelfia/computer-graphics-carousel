@@ -5,7 +5,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
-struct SunShadowMap {
+// Lamps and headlights share one big texture, split in a grid of small shadow maps
+const int MAPS_PER_ROW = 8;
+
+struct ShadowMap {
   GLuint fbo = 0;
   GLuint depth_texture = 0;
   int resolution = 2048;
@@ -36,6 +39,12 @@ struct SunShadowMap {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glViewport(0, 0, resolution, resolution);
     glClear(GL_DEPTH_BUFFER_BIT);
+  }
+
+  // Restrict drawing to the i-th map of the grid
+  void select_map(int i) const {
+    int size = resolution / MAPS_PER_ROW;
+    glViewport((i % MAPS_PER_ROW) * size, (i / MAPS_PER_ROW) * size, size, size);
   }
 
   void end_depth_pass(GLFWwindow *window) const {

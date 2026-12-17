@@ -50,28 +50,37 @@ inline void update_model_and_normal(shader &sh, const glm::mat4 &view,
   glUniformMatrix3fv(sh["uNormalMatrix"], 1, GL_FALSE, &normal_matrix[0][0]);
 }
 
-// Uploads street lamp point lights in View Space
+// Sends the lamp lights to the shader (in view space) and adds their shadow matrices
 inline void upload_lamp_lights(shader &sh, const race &r,
                                const GltfModel &lamp_model,
-                               const glm::mat4 &view, const glm::mat4 &scene_model) {
+                               const glm::mat4 &view, const glm::mat4 &scene_model,
+                               std::vector<glm::mat4> &shadow_mats) {
   float lamp_h = (lamp_model.bbox.max.y - lamp_model.bbox.min.y) * lamp_model.scale;
   int num_lamps = std::min(static_cast<int>(r.lamps().size()), 32);
   std::vector<glm::vec3> lamp_pos_view(num_lamps);
 
+  // Lamps light downwards, so the shadow camera looks down with a wide angle
+  float k = glm::length(glm::vec3(scene_model[0])); // scale from world to view space
+  glm::mat4 proj = glm::perspective(glm::radians(150.f), 1.f, 0.3f * k, 12.0f * k);
+  glm::vec3 down = glm::mat3(view * scene_model) * glm::vec3(0.f, -1.f, 0.f);
+  glm::vec3 side = glm::mat3(view * scene_model) * glm::vec3(1.f, 0.f, 0.f);
+
   for (int i = 0; i < num_lamps; ++i) {
     glm::vec3 world_pos = r.lamps()[i].pos + glm::vec3(0.f, 0.85f * lamp_h, 0.f);
     lamp_pos_view[i] = glm::vec3(view * scene_model * glm::vec4(world_pos, 1.f));
+    shadow_mats.push_back(proj * glm::lookAt(lamp_pos_view[i], lamp_pos_view[i] + down, side));
   }
 
   glUniform1i(sh["uNumLamps"], num_lamps);
-  glUniform1f(sh["uLampRadiusView"], 12.0f * glm::length(glm::vec3(scene_model[0])));
+  glUniform1f(sh["uLampRadiusView"], 12.0f * k);
   if (num_lamps > 0)
     glUniform3fv(sh["uLampPosView"], num_lamps, &lamp_pos_view[0][0]);
 }
 
-// Uploads car headlight spotlights (2 per car) in View Space
+// Sends the car headlights (2 per car) and adds one shadow matrix per car
 inline void upload_headlights(shader &sh, const race &r,
-                              const glm::mat4 &view, const glm::mat4 &scene_model) {
+                              const glm::mat4 &view, const glm::mat4 &scene_model,
+                              std::vector<glm::mat4> &shadow_mats) {
   int num_cars = std::min(static_cast<int>(r.cars().size()), 16); // max 32 headlights
   std::vector<glm::vec3> pos_view;
   std::vector<glm::vec3> dir_view;
@@ -81,6 +90,9 @@ inline void upload_headlights(shader &sh, const race &r,
   glm::mat4 mv_scene = view * scene_model;
   glm::vec3 local_dir = glm::normalize(glm::vec3(0.f, -0.15f, -1.f));
   const float offsets_x[2] = {-0.45f, 0.45f};
+  // Headlights are spotlights, the shadow camera covers the whole cone
+  float k = glm::length(glm::vec3(scene_model[0]));
+  glm::mat4 proj = glm::perspective(glm::radians(90.f), 1.f, 0.3f * k, 18.0f * k);
 
   for (int i = 0; i < num_cars; ++i) {
     glm::mat4 mv_car = mv_scene * r.cars()[i].frame;
@@ -89,11 +101,14 @@ inline void upload_headlights(shader &sh, const race &r,
       pos_view.push_back(glm::vec3(mv_car * glm::vec4(ox, 0.5f, -1.4f, 1.f)));
       dir_view.push_back(d);
     }
+    glm::vec3 p = glm::vec3(mv_car * glm::vec4(0.f, 0.5f, -1.4f, 1.f));
+    glm::vec3 up = glm::mat3(mv_car) * glm::vec3(0.f, 1.f, 0.f);
+    shadow_mats.push_back(proj * glm::lookAt(p, p + d, up));
   }
 
   int count = static_cast<int>(pos_view.size());
   glUniform1i(sh["uNumHeadlights"], count);
-  glUniform1f(sh["uHeadlightRadiusView"], 18.0f * glm::length(glm::vec3(scene_model[0])));
+  glUniform1f(sh["uHeadlightRadiusView"], 18.0f * k);
   if (count > 0) {
     glUniform3fv(sh["uHeadlightPosView"], count, &pos_view[0][0]);
     glUniform3fv(sh["uHeadlightDirView"], count, &dir_view[0][0]);

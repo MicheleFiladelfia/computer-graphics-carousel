@@ -1,6 +1,11 @@
 #version 330 core
 
-void main(void) {
-    // nothing to do: depth is written to the depth attachment automatically
-}
+in vec2 vTexCoord;
+uniform sampler2D uTexture;
+uniform int uUseTexture;
 
+void main(void) {
+    // transparent parts of the leaves cast no shadow
+    if (uUseTexture == 1 && texture(uTexture, vTexCoord).a < 0.5)
+        discard;
+}

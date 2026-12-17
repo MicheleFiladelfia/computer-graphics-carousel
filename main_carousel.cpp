@@ -84,6 +84,7 @@ int main(int /*argc*/, char ** /*argv*/) {
   basic_shader.create_program("shaders/basic.vert", "shaders/basic.frag");
   shadow_shader.create_program("shaders/shadow.vert", "shaders/shadow.frag");
   ShadowMap sun_shadow_map;
+  sun_shadow_map.resolution = 4096;
   sun_shadow_map.create();
   ShadowMap local_shadow_map;
   local_shadow_map.resolution = 4096;
